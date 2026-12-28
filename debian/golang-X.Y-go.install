@@ -1,0 +1,5 @@
+debian/upstream-bin/go/VERSION usr/lib/go-X.Y/
+debian/upstream-bin/go/bin usr/lib/go-X.Y/
+debian/upstream-bin/go/go.env usr/lib/go-X.Y/
+debian/upstream-bin/go/pkg/include usr/share/go-X.Y/pkg/
+debian/upstream-bin/go/pkg/tool usr/lib/go-X.Y/pkg/

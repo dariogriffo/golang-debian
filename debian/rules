@@ -1,0 +1,100 @@
+#!/usr/bin/make -f
+# golang-X.Y for deb.griffo.io: Debian's golang-X.Y binary package split and
+# file layout, filled from the Go project's release tarballs instead of a local
+# compile. The arch-independent packages (-src, -doc) come from the orig
+# tarball (go<ver>.src.tar.gz); golang-X.Y-go takes bin/, pkg/tool/,
+# pkg/include/, VERSION, go.env and the six generated per-arch source files
+# from go<ver>.linux-<goarch>.tar.gz, downloaded here and checked against
+# debian/upstream-sha256sums (written by build_src.sh from go.dev/dl).
+
+include /usr/share/dpkg/architecture.mk
+include /usr/share/dpkg/pkg-info.mk
+
+# Ubuntu mangles png files by default, which can break the testdata.
+export NO_PNG_PKG_MANGLE := 1
+
+export GOVER := $(shell echo $(DEB_VERSION_UPSTREAM) | grep -oE '^[0-9]+\.[0-9]+')
+
+# Debian arch -> the arch name in upstream's tarball (armhf is GOARM=6,
+# like Debian's own armhf build).
+GOTARBALL_ARCH_amd64   := amd64
+GOTARBALL_ARCH_arm64   := arm64
+GOTARBALL_ARCH_armhf   := armv6l
+GOTARBALL_ARCH_i386    := 386
+GOTARBALL_ARCH_loong64 := loong64
+GOTARBALL_ARCH_ppc64el := ppc64le
+GOTARBALL_ARCH_riscv64 := riscv64
+GOTARBALL_ARCH_s390x   := s390x
+TARBALL := go$(DEB_VERSION_UPSTREAM).linux-$(GOTARBALL_ARCH_$(DEB_HOST_ARCH)).tar.gz
+
+# Generated during upstream's build, so they differ per arch: shipped in
+# golang-X.Y-go under /usr/share/go-X.Y/src, never in the arch:all -src
+# (same list as Debian's debian/rules).
+GENERATED_FILES := \
+	src/cmd/go/internal/cfg/zdefaultcc.go \
+	src/internal/runtime/sys/zversion.go \
+	src/time/tzdata/zzipdata.go \
+	src/cmd/cgo/zdefaultcc.go \
+	src/cmd/internal/objabi/zbootstrap.go \
+	src/internal/buildcfg/zbootstrap.go
+
+%:
+	dh $@
+
+override_dh_auto_configure:
+
+override_dh_auto_build-indep:
+
+override_dh_auto_build-arch:
+	@[ -n "$(GOTARBALL_ARCH_$(DEB_HOST_ARCH))" ] || { echo "Unsupported architecture: $(DEB_HOST_ARCH)"; exit 1; }
+	wget -nv -O debian/$(TARBALL) https://go.dev/dl/$(TARBALL)
+	cd debian && grep -E '  $(TARBALL)$$' upstream-sha256sums | sha256sum -c -
+	mkdir -p debian/upstream-bin
+	tar -C debian/upstream-bin -xzf debian/$(TARBALL)
+	rm -f debian/$(TARBALL)
+	@[ "$$(head -n1 debian/upstream-bin/go/VERSION)" = "go$(DEB_VERSION_UPSTREAM)" ] \
+		|| { echo "Unexpected VERSION in $(TARBALL)"; exit 1; }
+	@[ -x debian/upstream-bin/go/bin/go ] && [ -x debian/upstream-bin/go/bin/gofmt ] \
+		|| { echo "Unexpected tarball layout: go/bin/go missing"; exit 1; }
+
+override_dh_auto_test:
+
+override_dh_auto_install:
+
+override_dh_auto_clean:
+	rm -rf debian/upstream-bin debian/go*.linux-*.tar.gz
+
+override_dh_compress-indep:
+	dh_compress -Xusr/share/doc/golang-$(GOVER)-doc/html
+
+execute_after_dh_install-arch:
+	cd debian/upstream-bin/go && cp --parent -v $(GENERATED_FILES) \
+		$(CURDIR)/debian/golang-$(GOVER)-go/usr/share/go-$(GOVER)/
+
+execute_after_dh_install-indep:
+	# Generated source files belong to golang-$(GOVER)-go (not in the src
+	# tarball, removed here in case a future one carries them).
+	cd debian/golang-$(GOVER)-src/usr/share/go-$(GOVER)/ && rm -v -f $(GENERATED_FILES)
+	# Remove Plan9 rc(1) scripts
+	find debian/golang-$(GOVER)-src/usr/share/go-$(GOVER)/src -type f -name '*.rc' -delete
+	# Make scripts executable which have been missed by upstream
+	find debian/golang-$(GOVER)-src/usr/share/go-$(GOVER)/src/ \
+		\( -name '*.sh' -o -name '*.bash' \) \( -not -executable \) -exec chmod a+x {} \;
+	touch --reference=$(CURDIR)/debian/golang-$(GOVER)-src/usr/share/go-$(GOVER)/test/README.md \
+		$(CURDIR)/debian/golang-$(GOVER)-src/usr/share/go-$(GOVER)/test
+
+# The binaries are upstream's release builds, shipped byte for byte (static,
+# no debug sections to split): no strip, dwz or shlibs pass. The testdata in
+# -src is corrupted on purpose in places, so strip-nondeterminism stays off.
+override_dh_strip:
+
+override_dh_dwz:
+
+override_dh_strip_nondeterminism:
+
+override_dh_shlibdeps:
+
+override_dh_makeshlibs:
+
+override_dh_builddeb:
+	dh_builddeb -- -Zxz

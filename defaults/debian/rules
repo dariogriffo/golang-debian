@@ -1,0 +1,17 @@
+#!/usr/bin/make -f
+# golang-defaults for deb.griffo.io: Debian's dependency packages (golang-go,
+# golang-src, golang-doc, golang, golang-any) pointing at the one golang-X.Y
+# set this mirror carries. The minor comes from our upstream version
+# (1.27.5 -> 1.27), where Debian's d/rules strips its "~N" iteration.
+
+include /usr/share/dpkg/pkg-info.mk
+export GOVER := $(shell echo '$(DEB_VERSION_UPSTREAM)' | grep -oE '^[0-9]+\.[0-9]+')
+
+%:
+	dh $@
+
+override_dh_gencontrol:
+	dh_gencontrol -- -Vgolang:Version=$(GOVER)
+
+override_dh_builddeb:
+	dh_builddeb -- -Zxz
